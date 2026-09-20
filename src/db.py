@@ -6,6 +6,7 @@ goals, and the merchant categorization cache.
 
 import os
 import sqlite3
+from pathlib import Path
 from typing import Optional
 import pandas as pd
 from dotenv import load_dotenv
@@ -126,7 +127,7 @@ def load_transactions(db_path: Optional[str] = None) -> pd.DataFrame:
     """
     init_db(db_path)
     conn = get_connection(db_path)
-    query = "SELECT date, description, merchant, amount, type, category FROM transactions ORDER BY date DESC"
+    query = "SELECT date, description, merchant, amount, type, category FROM transactions ORDER BY date ASC"
     df = pd.read_sql_query(query, conn)
     conn.close()
 
@@ -135,3 +136,26 @@ def load_transactions(db_path: Optional[str] = None) -> pd.DataFrame:
         df["amount"] = df["amount"].astype(float)
 
     return df
+
+
+def load_sample_data(csv_path: Optional[str] = None, db_path: Optional[str] = None) -> int:
+    """Load sample transactions from CSV into the SQLite database.
+
+    Args:
+        csv_path (Optional[str]): Path to sample_transactions.csv.
+        db_path (Optional[str]): Database file path.
+
+    Returns:
+        int: Number of transactions loaded.
+    """
+    from src.ingest import load_file
+
+    if csv_path is None:
+        # Default to data/sample_transactions.csv relative to project root
+        base_dir = Path(__file__).resolve().parent.parent
+        csv_path = str(base_dir / "data" / "sample_transactions.csv")
+
+    df = load_file(csv_path)
+    # Replace existing transactions when loading sample data
+    saved_count = save_transactions(df, db_path=db_path, if_exists="replace")
+    return saved_count
