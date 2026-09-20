@@ -7,7 +7,7 @@ goals, and the merchant categorization cache.
 import os
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional
 import pandas as pd
 from dotenv import load_dotenv
 
@@ -69,10 +69,17 @@ def init_db(db_path: Optional[str] = None) -> None:
                 name TEXT NOT NULL,
                 target_amount REAL NOT NULL,
                 current_amount REAL NOT NULL DEFAULT 0.0,
-                deadline TEXT
+                deadline TEXT,
+                type TEXT DEFAULT 'purchase'
             );
             """
         )
+
+        # Safely ensure 'type' column exists if goals table was created earlier without it
+        cursor.execute("PRAGMA table_info(goals)")
+        cols = [col["name"] for col in cursor.fetchall()]
+        if "type" not in cols:
+            cursor.execute("ALTER TABLE goals ADD COLUMN type TEXT DEFAULT 'purchase'")
 
         # 4. Merchant category cache table
         cursor.execute(
@@ -151,11 +158,121 @@ def load_sample_data(csv_path: Optional[str] = None, db_path: Optional[str] = No
     from src.ingest import load_file
 
     if csv_path is None:
-        # Default to data/sample_transactions.csv relative to project root
         base_dir = Path(__file__).resolve().parent.parent
         csv_path = str(base_dir / "data" / "sample_transactions.csv")
 
     df = load_file(csv_path)
-    # Replace existing transactions when loading sample data
     saved_count = save_transactions(df, db_path=db_path, if_exists="replace")
     return saved_count
+
+
+# ----------------------------------------------------------------------
+# Budget CRUD Helpers
+# ----------------------------------------------------------------------
+
+def save_budget(category: str, monthly_limit: float, db_path: Optional[str] = None) -> None:
+    """Insert or update monthly spending budget limit for a category."""
+    init_db(db_path)
+    conn = get_connection(db_path)
+    with conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            INSERT INTO budgets (category, monthly_limit)
+            VALUES (?, ?)
+            ON CONFLICT(category) DO UPDATE SET
+                monthly_limit=excluded.monthly_limit
+            """,
+            (category.strip(), float(monthly_limit)),
+        )
+    conn.close()
+
+
+def load_budgets(db_path: Optional[str] = None) -> Dict[str, float]:
+    """Load all category budgets as a dictionary mapping {category: monthly_limit}."""
+    init_db(db_path)
+    conn = get_connection(db_path)
+    cursor = conn.cursor()
+    cursor.execute("SELECT category, monthly_limit FROM budgets ORDER BY category ASC")
+    rows = cursor.fetchall()
+    conn.close()
+    return {row["category"]: float(row["monthly_limit"]) for row in rows}
+
+
+# ----------------------------------------------------------------------
+# Goal CRUD Helpers
+# ----------------------------------------------------------------------
+
+def save_goal(
+    name: str,
+    target_amount: float,
+    current_amount: float = 0.0,
+    deadline: Optional[str] = None,
+    goal_type: str = "purchase",
+    goal_id: Optional[int] = None,
+    current_saved: Optional[float] = None,
+    db_path: Optional[str] = None,
+) -> int:
+    """Insert or update a financial goal in SQLite and return the goal ID."""
+    if current_saved is not None:
+        current_amount = current_saved
+    init_db(db_path)
+    conn = get_connection(db_path)
+    with conn:
+        cursor = conn.cursor()
+        if goal_id:
+            cursor.execute(
+                """
+                UPDATE goals
+                SET name = ?, target_amount = ?, current_amount = ?, deadline = ?, type = ?
+                WHERE id = ?
+                """,
+                (name.strip(), float(target_amount), float(current_amount), deadline, goal_type, goal_id),
+            )
+            saved_id = goal_id
+        else:
+            cursor.execute(
+                """
+                INSERT INTO goals (name, target_amount, current_amount, deadline, type)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (name.strip(), float(target_amount), float(current_amount), deadline, goal_type),
+            )
+            saved_id = cursor.lastrowid
+    conn.close()
+    return saved_id
+
+
+def load_goals(db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Load all financial goals from SQLite."""
+    init_db(db_path)
+    conn = get_connection(db_path)
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, name, target_amount, current_amount, deadline, type FROM goals ORDER BY id ASC")
+    rows = cursor.fetchall()
+    conn.close()
+
+    goals = []
+    for row in rows:
+        goals.append({
+            "id": row["id"],
+            "name": row["name"],
+            "target_amount": float(row["target_amount"]),
+            "current_amount": float(row["current_amount"]),
+            "current_saved": float(row["current_amount"]),
+            "deadline": row["deadline"],
+            "type": row["type"] or "purchase",
+        })
+    return goals
+
+
+def delete_goal(goal_id: int, db_path: Optional[str] = None) -> bool:
+    """Delete a financial goal by ID."""
+    init_db(db_path)
+    conn = get_connection(db_path)
+    with conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
+        deleted = cursor.rowcount > 0
+    conn.close()
+    return deleted
