@@ -198,24 +198,33 @@ def _find_column(df_columns: List[str], synonyms: List[str]) -> Optional[str]:
 
 
 def parse_date_series(series: pd.Series) -> pd.Series:
-    """Parse date series supporting multiple common formats (DD/MM/YYYY, YYYY-MM-DD, DD-Mon-YYYY)."""
-    # 1. Try format='mixed' with dayfirst=True
+    """Parse date series supporting multiple common formats (YYYY-MM-DD, DD/MM/YYYY, DD-Mon-YYYY)."""
+    # 1. First check if all values match standard ISO format YYYY-MM-DD
     try:
-        parsed = pd.to_datetime(series, format="mixed", dayfirst=True, errors="coerce")
+        parsed = pd.to_datetime(series, format="%Y-%m-%d", errors="coerce")
         if parsed.notna().sum() == len(series):
             return parsed
     except Exception:
         pass
 
-    # 2. Try generic dayfirst=True
+    # 2. Check explicit non-ambiguous formats
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%d-%b-%Y", "%d-%B-%Y", "%m/%d/%Y", "%Y/%m/%d"):
+        try:
+            parsed = pd.to_datetime(series, format=fmt, errors="coerce")
+            if parsed.notna().sum() == len(series):
+                return parsed
+        except Exception:
+            continue
+
+    # 3. Try generic mixed date parsing
     try:
-        parsed = pd.to_datetime(series, dayfirst=True, errors="coerce")
+        parsed = pd.to_datetime(series, format="mixed", errors="coerce")
         if parsed.notna().sum() == len(series):
             return parsed
     except Exception:
         pass
 
-    # 3. Row by row fallback parsing if mixed formats exist
+    # 4. Row by row fallback
     parsed_list = []
     for val in series:
         if pd.isna(val):
@@ -223,7 +232,7 @@ def parse_date_series(series: pd.Series) -> pd.Series:
             continue
         val_str = str(val).strip()
         dt_parsed = pd.NaT
-        for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d-%b-%Y", "%d-%B-%Y", "%m/%d/%Y", "%Y/%m/%d"):
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d-%b-%Y", "%d-%B-%Y", "%m/%d/%Y", "%Y/%m/%d"):
             try:
                 dt_parsed = pd.to_datetime(val_str, format=fmt)
                 break
