@@ -17,7 +17,7 @@ def _classify_cadence(median_days: float) -> Optional[tuple[str, int]]:
     Returns:
         (cadence_name, interval_days) or None if not periodic.
     """
-    if 4 <= median_days <= 10:
+    if 5 <= median_days <= 9:
         return "weekly", 7
     if 11 <= median_days <= 17:
         return "bi-weekly", 14
@@ -34,15 +34,17 @@ def list_subscriptions(df: pd.DataFrame) -> List[Dict[str, Any]]:
     Rules:
     - Group by clean merchant name (debit transactions only).
     - Require 2 or more occurrences.
-    - Compute median interval between consecutive dates.
-    - Matches cadence within ±3-5 days of 7, 14, 30, or 365 days.
-    - Handles and flags price changes above 10%.
+    - Compute median interval between consecutive dates matching 7, 14, 30, or 365 days.
+    - Discretionary variable categories (Groceries, Dining, Shopping, Transport) are ignored
+      unless amounts are strictly fixed within +/-10%.
+    - Known recurring categories (Subscriptions, Utilities, Rent, Health, Income) are tracked
+      including price changes above 10%.
 
     Args:
         df (pd.DataFrame): Standard transactions DataFrame.
 
     Returns:
-        List[Dict[str, Any]]: List of detected subscriptions.
+        List[Dict[str, Any]]: List of detected recurring subscriptions and bills.
     """
     if df is None or df.empty:
         return []
@@ -57,6 +59,9 @@ def list_subscriptions(df: pd.DataFrame) -> List[Dict[str, Any]]:
         return []
 
     subscriptions: List[Dict[str, Any]] = []
+
+    # Categories that are intrinsically recurring even if price changes occur
+    inherent_recurring_categories = {"subscriptions", "utilities", "rent", "health", "income"}
 
     for merchant, group in debit_df.groupby("merchant"):
         # Require at least 2 occurrences
@@ -80,25 +85,37 @@ def list_subscriptions(df: pd.DataFrame) -> List[Dict[str, Any]]:
 
         cadence, interval_days = cadence_info
 
+        # Majority category for this merchant
+        cat_mode = sorted_group["category"].mode()
+        category = str(cat_mode.iloc[0]) if not cat_mode.empty else "Subscriptions"
+        cat_lower = category.lower()
+
         # Amounts analysis
         latest_amount = float(amounts.iloc[-1])
         first_amount = float(amounts.iloc[0])
-        avg_amount = float(amounts.mean())
+        mean_amount = float(amounts.mean())
+        std_amount = float(amounts.std()) if len(amounts) > 1 else 0.0
+
+        # Discretionary/variable categories must have fixed/stable amounts (CV <= 0.10)
+        if cat_lower not in inherent_recurring_categories:
+            cv = (std_amount / mean_amount) if mean_amount > 0 else 0.0
+            if cv > 0.10:
+                continue
 
         # Check for price changes
         price_change_pct = round(((latest_amount - first_amount) / first_amount) * 100, 2) if first_amount > 0 else 0.0
+        price_changed = abs(price_change_pct) >= 10.0
 
         last_date = dates.iloc[-1]
         next_due = last_date + timedelta(days=interval_days)
 
-        # Majority category for this merchant
-        cat_mode = sorted_group["category"].mode()
-        category = str(cat_mode.iloc[0]) if not cat_mode.empty else "Subscriptions"
-
         subscriptions.append({
             "merchant": str(merchant),
             "category": category,
+            "amount": round(latest_amount, 2),
             "estimated_amount": round(latest_amount, 2),
+            "previous_amount": round(first_amount, 2),
+            "current_amount": round(latest_amount, 2),
             "cadence": cadence,
             "frequency": cadence,
             "interval_days": interval_days,
@@ -106,6 +123,7 @@ def list_subscriptions(df: pd.DataFrame) -> List[Dict[str, Any]]:
             "next_due_date": next_due.strftime("%Y-%m-%d"),
             "occurrence_count": len(sorted_group),
             "price_change_pct": price_change_pct,
+            "price_changed": price_changed,
         })
 
     # Sort by next due date
@@ -158,10 +176,13 @@ def get_upcoming_obligations(
 
         if ref_dt <= next_due_dt <= cutoff_date:
             days_rem = int((next_due_dt - ref_dt).days)
+            amt = sub.get("estimated_amount", sub.get("amount", 0.0))
             upcoming.append({
                 "merchant": sub["merchant"],
                 "category": sub["category"],
-                "estimated_amount": sub["estimated_amount"],
+                "amount": amt,
+                "estimated_amount": amt,
+                "cadence": sub.get("cadence", "monthly"),
                 "due_date": next_due_dt.strftime("%Y-%m-%d"),
                 "days_remaining": days_rem,
             })

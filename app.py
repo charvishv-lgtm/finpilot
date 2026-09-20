@@ -10,7 +10,14 @@ from dotenv import load_dotenv
 
 from src.auth import require_login
 from src.db import load_transactions
+from src.engine.summary import get_monthly_summary
 from src.llm import LLMError, ask, get_llm_config
+from src.ui_helpers import (
+    ensure_sample_data_on_first_login,
+    format_inr,
+    get_months,
+    get_transactions,
+)
 
 load_dotenv()
 
@@ -24,101 +31,108 @@ st.set_page_config(
 # 1. Require Login Gate
 require_login()
 
-# 2. Main Page Header
+# 2. Seed sample data on first login if DB empty
+ensure_sample_data_on_first_login()
+
+# 3. Main Page Header
 st.title("🧭 FinPilot")
 st.subheader("AI-Powered Personal Finance Decision Support Agent")
 
-# One-paragraph description of FinPilot
 st.markdown(
     """
-    **FinPilot** is an intelligent personal finance decision-support agent designed to help you understand where your
-    money goes, identify recurring subscriptions and upcoming obligations, detect unusual spending anomalies, and plan
-    around financial goals. Built with a strict **deterministic engine + AI reasoning layer** architecture, all calculations
-    and totals are computed with 100% mathematical precision by Python/pandas, while the AI agent provides transparent,
-    grounded natural-language explanations and action items without giving unauthorized investment advice.
+    **FinPilot** is an intelligent personal finance decision-support assistant designed to help you understand where your
+    money goes, track recurring subscriptions and upcoming obligations, detect unusual spending anomalies, and plan
+    around financial goals. Built with a strict **deterministic engine + grounded AI reasoning layer**, all financial
+    totals are computed with 100% precision by Python/pandas, while the AI explains your data without giving unauthorized
+    financial or investment advice.
     """
 )
 
-# 3. Sidebar Note
-st.sidebar.title("🧭 Navigation")
+# 4. Quick How-to-Use 3 Steps
+st.divider()
+st.subheader("🚀 Getting Started in 3 Simple Steps")
+
+step1, step2, step3 = st.columns(3)
+
+with step1:
+    with st.container(border=True):
+        st.markdown("#### 1. 📥 Ingest Data")
+        st.write("Upload your bank statements (CSV/Excel) or use our pre-built synthetic dataset.")
+        if st.button("Go to Upload", key="btn_step1", use_container_width=True):
+            st.switch_page("pages/1_Upload.py")
+
+with step2:
+    with st.container(border=True):
+        st.markdown("#### 2. 📊 Explore Dashboard")
+        st.write("Review category breakdowns, month-over-month shifts, anomalies, and active budgets.")
+        if st.button("Open Dashboard", key="btn_step2", use_container_width=True):
+            st.switch_page("pages/2_Dashboard.py")
+
+with step3:
+    with st.container(border=True):
+        st.markdown("#### 3. 💬 Ask AI Assistant")
+        st.write("Chat with the agent using transparent tool execution or generate an executive report.")
+        if st.button("Start Chat", key="btn_step3", use_container_width=True):
+            st.switch_page("pages/5_Chat.py")
+
+# 5. Quick Overview Metrics for Latest Month
+df = get_transactions()
+if not df.empty:
+    st.divider()
+    latest_m = get_months(df)[0]
+    st.subheader(f"📈 Quick Snapshot ({latest_m})")
+    
+    summary = get_monthly_summary(df, month=latest_m)
+    inc = summary.get("total_income", 0.0)
+    exp = summary.get("total_expenses", 0.0)
+    sav = summary.get("net_savings", 0.0)
+    rate = summary.get("savings_rate_pct", summary.get("savings_rate", 0.0))
+
+    q1, q2, q3, q4 = st.columns(4)
+    with q1:
+        st.metric("Total Income", format_inr(inc))
+    with q2:
+        st.metric("Total Expenses", format_inr(exp))
+    with q3:
+        st.metric("Net Savings", format_inr(sav), delta=format_inr(sav), delta_color="normal" if sav >= 0 else "inverse")
+    with q4:
+        st.metric("Savings Rate", f"{rate:.1f}%")
+
+# 6. Sidebar Info
+st.sidebar.title("🧭 FinPilot Navigation")
 st.sidebar.info(
     """
-    **FinPilot Hackathon Build**
-    - **Architecture:** Deterministic Python engine + LLM tool calling
-    - **Data Security:** Keys & data stay strictly local / in-session
-    - **Rule:** Agent explains your data; no financial/investment advice
+    **Architecture Highlights:**
+    - ⚡ **100% Deterministic Arithmetic**
+    - 🔒 **Local SQLite Data Storage**
+    - 🔍 **Transparent Tool Tracing**
+    - 🛡️ **No Financial Advice Policy**
     """
 )
 
-# 4. System Status & Quick Overview
-st.markdown("---")
-st.subheader("⚡ System & Services Status")
+# 7. Collapsible LLM Health Check
+st.divider()
+with st.expander("🩺 System Diagnostics & LLM Health Check", expanded=False):
+    llm_cfg = get_llm_config()
+    provider_name = llm_cfg["provider"]
+    model_name = llm_cfg["model"]
+    has_key = bool(llm_cfg["api_key"] and llm_cfg["api_key"] != "your_gemini_api_key_here")
 
-col1, col2, col3 = st.columns(3)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.write(f"**LLM Provider:** `{provider_name}`")
+        st.write(f"**Active Model:** `{model_name}`")
+        st.write(f"**API Key Status:** `{'Configured' if has_key else 'Missing / Default'}`")
+    
+    with c2:
+        if st.button("🧪 Ping LLM Provider", use_container_width=True):
+            with st.spinner("Connecting to model..."):
+                try:
+                    response = ask(prompt="Reply with OK", system="You are an automated health check test.")
+                    st.success(f"**Connected!** Response: `{response}`")
+                except LLMError as e:
+                    st.error(f"**LLM Error:** {str(e)}")
+                except Exception as e:
+                    st.error(f"**Unexpected Error:** {str(e)}")
 
-# Data Status
-try:
-    df_txns = load_transactions()
-    txn_count = len(df_txns)
-except Exception:
-    txn_count = 0
-
-with col1:
-    with st.container(border=True):
-        st.markdown("##### 💾 Local Database")
-        if txn_count > 0:
-            st.success(f"**{txn_count}** transactions loaded")
-            st.caption(f"Date range: {df_txns['date'].min().strftime('%Y-%m-%d')} to {df_txns['date'].max().strftime('%Y-%m-%d')}")
-        else:
-            st.warning("No transactions loaded yet")
-            st.caption("Sample data can be loaded from DB helper")
-
-# LLM Configuration Status
-llm_cfg = get_llm_config()
-provider_name = llm_cfg["provider"]
-model_name = llm_cfg["model"]
-has_key = bool(llm_cfg["api_key"] and llm_cfg["api_key"] != "your_gemini_api_key_here")
-
-with col2:
-    with st.container(border=True):
-        st.markdown("##### 🤖 LLM Provider")
-        st.write(f"**Provider:** `{provider_name}`")
-        st.write(f"**Model:** `{model_name}`")
-        if has_key:
-            st.success("API Key detected")
-        else:
-            st.warning("API Key not set in `.env`")
-
-# Authentication Status
-with col3:
-    with st.container(border=True):
-        st.markdown("##### 🔐 Session Security")
-        curr_user = st.session_state.get("username", "admin")
-        st.success(f"Authenticated as `{curr_user}`")
-        st.caption("Role: Hackathon Evaluator Demo")
-
-# 5. LLM Health Check
-st.markdown("---")
-st.subheader("🩺 LLM Health Check")
-st.write("Test connectivity to the configured AI model provider using the agnostic wrapper (`src/llm.py`).")
-
-col_btn, col_res = st.columns([1, 3])
-
-with col_btn:
-    test_btn = st.button("🚀 Test LLM Connection", use_container_width=True)
-
-if test_btn:
-    with st.spinner("Connecting to LLM provider..."):
-        try:
-            response = ask(prompt="Reply with OK", system="You are an automated health check test.")
-            with col_res:
-                st.success(f"**Connection Successful!** Response from `{model_name}`: `{response}`")
-        except LLMError as e:
-            with col_res:
-                st.error(f"**LLM Error:** {str(e)}")
-        except Exception as e:
-            with col_res:
-                st.error(f"**Unexpected Error:** {str(e)}")
-
-st.markdown("---")
-st.caption("🧭 FinPilot — Hackathon Problem Statement 2 (Personal Finance Decision Support Agent)")
+st.caption("🧭 FinPilot — Personal Finance Decision Support Agent (Hackathon Build)")
