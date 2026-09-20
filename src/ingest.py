@@ -268,13 +268,31 @@ def load_file(file_or_path: Union[str, Path, io.BytesIO, io.StringIO, Any]) -> p
         raise ValueError("No file or file path provided.")
 
     # 1. Read file into raw DataFrame
+    def _try_read_csv(target) -> pd.DataFrame:
+        encodings = ["utf-8", "utf-8-sig", "latin1", "cp1252", "iso-8859-1"]
+        last_err = None
+        for enc in encodings:
+            try:
+                if hasattr(target, "seek"):
+                    target.seek(0)
+                return pd.read_csv(target, encoding=enc)
+            except UnicodeDecodeError as ue:
+                last_err = ue
+                continue
+            except EmptyDataError:
+                raise ValueError("The uploaded statement file is empty.")
+            except Exception as ex:
+                last_err = ex
+                continue
+        raise ValueError(f"Unable to read statement file: {str(last_err)}")
+
     try:
         if isinstance(file_or_path, (str, Path)):
             path_str = str(file_or_path).lower()
             if path_str.endswith(".xlsx") or path_str.endswith(".xls"):
                 raw_df = pd.read_excel(file_or_path)
             else:
-                raw_df = pd.read_csv(file_or_path)
+                raw_df = _try_read_csv(file_or_path)
         else:
             # File-like object (BytesIO, UploadedFile, StringIO)
             file_name = getattr(file_or_path, "name", "").lower()
@@ -282,16 +300,16 @@ def load_file(file_or_path: Union[str, Path, io.BytesIO, io.StringIO, Any]) -> p
                 raw_df = pd.read_excel(file_or_path)
             else:
                 try:
-                    raw_df = pd.read_csv(file_or_path)
-                except EmptyDataError:
-                    raise ValueError("The uploaded statement file is empty.")
-                except Exception:
+                    raw_df = _try_read_csv(file_or_path)
+                except ValueError as ve:
+                    if "empty" in str(ve).lower():
+                        raise
                     if hasattr(file_or_path, "seek"):
                         file_or_path.seek(0)
                     try:
                         raw_df = pd.read_excel(file_or_path)
-                    except Exception as ex:
-                        raise ValueError(f"Unable to read statement file: {str(ex)}")
+                    except Exception:
+                        raise ve
     except ValueError:
         raise
     except Exception as e:

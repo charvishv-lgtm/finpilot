@@ -97,13 +97,15 @@ def init_db(db_path: Optional[str] = None) -> None:
 def save_transactions(df: pd.DataFrame, db_path: Optional[str] = None, if_exists: str = "append") -> int:
     """Save a transactions DataFrame to the SQLite database.
 
+    Deduplicates against existing transactions to prevent double-counting on re-upload.
+
     Args:
         df (pd.DataFrame): DataFrame matching standard schema.
         db_path (Optional[str]): Database file path.
         if_exists (str): 'append' or 'replace'.
 
     Returns:
-        int: Number of records saved.
+        int: Number of records saved / added.
     """
     if df.empty:
         return 0
@@ -121,6 +123,20 @@ def save_transactions(df: pd.DataFrame, db_path: Optional[str] = None, if_exists
     df_to_save = df_to_save[columns]
 
     conn = get_connection(db_path)
+    if if_exists == "append":
+        try:
+            existing_df = pd.read_sql_query("SELECT date, description, merchant, amount, type, category FROM transactions", conn)
+        except Exception:
+            existing_df = pd.DataFrame()
+
+        if not existing_df.empty:
+            combined = pd.concat([existing_df, df_to_save], ignore_index=True)
+            deduped = combined.drop_duplicates(subset=["date", "description", "merchant", "amount", "type"]).reset_index(drop=True)
+            new_added = len(deduped) - len(existing_df)
+            deduped.to_sql("transactions", conn, if_exists="replace", index=False)
+            conn.close()
+            return new_added
+
     df_to_save.to_sql("transactions", conn, if_exists=if_exists, index=False)
     conn.close()
     return len(df_to_save)
