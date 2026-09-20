@@ -79,6 +79,7 @@ def get_monthly_summary(df: pd.DataFrame, month: str) -> Dict[str, Any]:
         "total_expenses": round(total_expenses, 2),
         "net_savings": round(net_savings, 2),
         "savings_rate_pct": savings_rate_pct,
+        "savings_rate": savings_rate_pct,
         "transaction_count": len(month_df),
         "top_categories": top_categories,
     }
@@ -99,6 +100,7 @@ def get_top_categories(df: pd.DataFrame, month: str, n: int = 5) -> List[Dict[st
                     "category": str,
                     "total_amount": float,
                     "percentage_of_total": float,
+                    "percentage": float,
                     "transaction_count": int
                 },
                 ...
@@ -136,6 +138,7 @@ def get_top_categories(df: pd.DataFrame, month: str, n: int = 5) -> List[Dict[st
             "category": str(row["category"]),
             "total_amount": round(amt, 2),
             "percentage_of_total": pct,
+            "percentage": pct,
             "transaction_count": int(row["transaction_count"]),
         })
 

@@ -42,24 +42,33 @@ class LLMResponse:
 
 
 def get_llm_config() -> Dict[str, str]:
-    """Retrieve LLM provider, API key, and model name from env or Streamlit secrets."""
-    provider = os.getenv("LLM_PROVIDER", "google-genai").lower().strip()
-    api_key = os.getenv("LLM_API_KEY", "").strip()
-    model = os.getenv("LLM_MODEL", "").strip()
+    """Retrieve LLM provider, API key, and model name from Streamlit secrets or environment variables."""
+    provider = None
+    api_key = None
+    model = None
 
-    # Fallback to Streamlit secrets if running in Streamlit
+    # 1. Streamlit secrets priority (Cloud deployment)
     try:
         import streamlit as st
-        if not api_key and hasattr(st, "secrets") and "LLM_API_KEY" in st.secrets:
-            api_key = st.secrets["LLM_API_KEY"]
         if hasattr(st, "secrets"):
             if "LLM_PROVIDER" in st.secrets:
-                provider = st.secrets["LLM_PROVIDER"].lower().strip()
-            if not model and "LLM_MODEL" in st.secrets:
-                model = st.secrets["LLM_MODEL"].strip()
+                provider = str(st.secrets["LLM_PROVIDER"]).lower().strip()
+            if "LLM_API_KEY" in st.secrets:
+                api_key = str(st.secrets["LLM_API_KEY"]).strip()
+            if "LLM_MODEL" in st.secrets:
+                model = str(st.secrets["LLM_MODEL"]).strip()
     except Exception:
         pass
 
+    # 2. Environment variables fallback (Local development)
+    if not provider:
+        provider = os.getenv("LLM_PROVIDER", "google-genai").lower().strip()
+    if not api_key:
+        api_key = os.getenv("LLM_API_KEY", "").strip()
+    if not model:
+        model = os.getenv("LLM_MODEL", "").strip()
+
+    # 3. Model defaults
     if not model:
         if "anthropic" in provider:
             model = "claude-3-5-sonnet-20241022"

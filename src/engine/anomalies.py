@@ -79,6 +79,7 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
         if median_amt > 0 and amt >= 3.0 * median_amt and amt > 1000.0:
             ratio = round(amt / median_amt, 1)
             severity = "high" if ratio >= 4.0 or amt >= 20000.0 else "medium"
+            reason_str = f"Single transaction amount (INR {amt:,.2f}) is {ratio}x higher than category median (INR {median_amt:,.2f})."
             add_anomaly({
                 "date": row["date"].strftime("%Y-%m-%d"),
                 "merchant": str(row["merchant"]),
@@ -86,7 +87,8 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
                 "category": cat,
                 "anomaly_type": "spike",
                 "severity": severity,
-                "reason": f"Single transaction amount (INR {amt:,.2f}) is {ratio}x higher than category median (INR {median_amt:,.2f}).",
+                "reason": reason_str,
+                "anomaly_reason": reason_str,
             })
 
     # -------------------------------------------------------------
@@ -108,6 +110,7 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
         twin_rows = debits_df[twin_mask]
 
         if len(twin_rows) >= 2:
+            reason_str = f"Possible duplicate charge of INR {curr_amt:,.2f} at {curr_merch} detected within 48 hours."
             add_anomaly({
                 "date": curr_date.strftime("%Y-%m-%d"),
                 "merchant": str(curr_row["merchant"]),
@@ -115,7 +118,8 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
                 "category": str(curr_row["category"]),
                 "anomaly_type": "duplicate",
                 "severity": "medium",
-                "reason": f"Possible duplicate charge of INR {curr_amt:,.2f} at {curr_merch} detected within 48 hours.",
+                "reason": reason_str,
+                "anomaly_reason": reason_str,
             })
 
     # -------------------------------------------------------------
@@ -141,6 +145,7 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
             if avg_prev > 1000.0 and curr_total >= 1.5 * avg_prev:
                 surge_pct = round(((curr_total - avg_prev) / avg_prev) * 100, 1)
                 severity = "high" if surge_pct >= 100.0 else "medium"
+                reason_str = f"Total {cat} spending this month (INR {curr_total:,.2f}) is {surge_pct}% higher than previous 3-month average (INR {avg_prev:,.2f})."
                 add_anomaly({
                     "date": f"{month}-01",
                     "merchant": f"ALL {cat.upper()}",
@@ -148,7 +153,8 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
                     "category": cat,
                     "anomaly_type": "category_surge",
                     "severity": severity,
-                    "reason": f"Total {cat} spending this month (INR {curr_total:,.2f}) is {surge_pct}% higher than previous 3-month average (INR {avg_prev:,.2f}).",
+                    "reason": reason_str,
+                    "anomaly_reason": reason_str,
                 })
 
     # -------------------------------------------------------------
@@ -161,6 +167,7 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
         merch_upper = str(row["merchant"]).upper()
         amt = float(row["amount"])
         if merch_upper not in prior_merchants and amt >= 10000.0:
+            reason_str = f"First-time large payment of INR {amt:,.2f} to new merchant '{row['merchant']}'."
             add_anomaly({
                 "date": row["date"].strftime("%Y-%m-%d"),
                 "merchant": str(row["merchant"]),
@@ -168,7 +175,8 @@ def detect_anomalies(df: pd.DataFrame, month: str) -> List[Dict[str, Any]]:
                 "category": str(row["category"]),
                 "anomaly_type": "new_merchant",
                 "severity": "medium",
-                "reason": f"First-time large payment of INR {amt:,.2f} to new merchant '{row['merchant']}'.",
+                "reason": reason_str,
+                "anomaly_reason": reason_str,
             })
 
     return anomalies
