@@ -27,17 +27,6 @@ load_dotenv()
 
 
 def main():
-    if len(sys.argv) > 1:
-        question = " ".join(sys.argv[1:])
-    else:
-        question = "Which subscriptions am I paying for?"
-
-    print("\n" + "=" * 60)
-    print("FinPilot AI Agent Runner")
-    print("=" * 60)
-    print(f"Question: {question}")
-    print("-" * 60)
-
     # 1. Initialize DB and check data
     init_db()
     df = load_transactions()
@@ -48,6 +37,52 @@ def main():
         print(f"Loaded {len(df)} transactions into database.")
     else:
         print(f"Using database with {len(df)} transactions.")
+
+    # Seed sample budget and goal if not present
+    from src.db import load_budgets, save_budget, load_goals, save_goal
+    if not load_budgets():
+        sample_b = {"Dining": 6000.0, "Groceries": 10000.0, "Transport": 4000.0, "Shopping": 5000.0}
+        for cat, limit in sample_b.items():
+            save_budget(cat, limit)
+    if not load_goals():
+        save_goal(
+            name="Emergency Fund",
+            target_amount=150000.0,
+            current_saved=40000.0,
+            deadline="2026-12-31",
+            goal_type="emergency_fund",
+            goal_id="g1",
+        )
+
+    args = sys.argv[1:]
+    if "--report" in args:
+        from src.report import generate_monthly_report, render_markdown
+        month_arg = None
+        for i, a in enumerate(args):
+            if a == "--report" and i + 1 < len(args) and not args[i + 1].startswith("-"):
+                month_arg = args[i + 1]
+                break
+        
+        budgets = load_budgets()
+        goals = load_goals()
+        print("\n" + "=" * 60)
+        print("Generating FinPilot Monthly Report...")
+        print("=" * 60)
+        report = generate_monthly_report(df, budgets=budgets, goals=goals, month=month_arg)
+        md = render_markdown(report)
+        print("\n" + md)
+        return
+
+    if args:
+        question = " ".join(args)
+    else:
+        question = "Which subscriptions am I paying for?"
+
+    print("\n" + "=" * 60)
+    print("FinPilot AI Agent Runner")
+    print("=" * 60)
+    print(f"Question: {question}")
+    print("-" * 60)
 
     print("\nRunning FinPilot agent loop...")
     result = run_agent(question=question, df=df)

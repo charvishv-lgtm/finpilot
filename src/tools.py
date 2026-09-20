@@ -210,6 +210,19 @@ TOOLS_DEFINITIONS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "generate_monthly_report",
+        "description": "Generates an executive monthly financial report with overview, key observations, and data-grounded action items for a given month. Answers: 'Generate my monthly report', 'Give me a summary report for March 2026', 'Create my monthly financial review'.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "month": {
+                    "type": "string",
+                    "description": "Target month in 'YYYY-MM' format (e.g., '2026-03'). Defaults to latest month.",
+                }
+            },
+        },
+    },
 ]
 
 
@@ -221,6 +234,8 @@ def execute_tool(name: str, args: Dict[str, Any], df: Optional[pd.DataFrame] = N
     """
     if df is None:
         df = load_transactions()
+
+    from src.db import load_budgets, load_goals
 
     # Determine default month if needed
     latest_month = "2026-03"
@@ -255,13 +270,16 @@ def execute_tool(name: str, args: Dict[str, Any], df: Optional[pd.DataFrame] = N
 
     elif name == "check_budget":
         m = clean_args.get("month") or latest_month
-        # Budgets stub / default
-        budgets = {"Dining": 3500.0, "Groceries": 8000.0, "Transport": 3000.0}
+        budgets = load_budgets()
+        if not budgets:
+            budgets = {"Dining": 6000.0, "Groceries": 10000.0, "Transport": 4000.0, "Shopping": 5000.0}
         return engine.check_budget(df, budgets, m)
 
     elif name == "get_committed_budget":
         m = clean_args.get("month") or latest_month
-        budgets = {"Total": 35000.0}
+        budgets = load_budgets()
+        if not budgets:
+            budgets = {"Dining": 6000.0, "Groceries": 10000.0, "Transport": 4000.0, "Shopping": 5000.0}
         return engine.get_committed_budget(df, budgets, m)
 
     elif name == "detect_anomalies":
@@ -269,8 +287,35 @@ def execute_tool(name: str, args: Dict[str, Any], df: Optional[pd.DataFrame] = N
         return engine.detect_anomalies(df, m)
 
     elif name == "goal_progress":
-        goal = {"name": clean_args.get("goal_id", "Emergency Fund"), "target_amount": 100000.0, "current_amount": 40000.0}
+        goals = load_goals()
+        target_name = clean_args.get("goal_id")
+        goal = None
+        if goals and target_name:
+            for g in goals:
+                if str(g.get("id")) == str(target_name) or str(g.get("name")).lower() == str(target_name).lower():
+                    goal = g
+                    break
+        if not goal and goals:
+            goal = goals[0]
+        if not goal:
+            goal = {
+                "id": "g1",
+                "name": clean_args.get("goal_id") or "Emergency Fund",
+                "target_amount": 150000.0,
+                "current_saved": 40000.0,
+                "deadline": "2026-12-31",
+                "type": "emergency_fund",
+            }
         return engine.goal_progress(df, goal)
+
+    elif name == "generate_monthly_report":
+        from src.report import generate_monthly_report
+        m = clean_args.get("month") or latest_month
+        budgets = load_budgets()
+        if not budgets:
+            budgets = {"Dining": 6000.0, "Groceries": 10000.0, "Transport": 4000.0, "Shopping": 5000.0}
+        goals = load_goals()
+        return generate_monthly_report(df, budgets=budgets, goals=goals, month=m)
 
     elif name == "search_transactions":
         return search_transactions(
