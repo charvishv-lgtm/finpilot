@@ -98,15 +98,27 @@ if not df.empty:
     with q4:
         st.metric("Savings Rate", f"{rate:.1f}%")
 
-# 6. Sidebar Info
+# 6. Sidebar Info & About Box
 st.sidebar.title("🧭 FinPilot Navigation")
+
+st.sidebar.markdown(
+    """
+    ### ℹ️ About FinPilot
+    **FinPilot** is an intelligent personal finance decision-support agent built for the Agentic AI Hackathon.
+    
+    - 🔍 **Explains Your Data:** Analyzes cashflow, tracks recurring subscriptions, evaluates budgets, and forecasts savings goals.
+    - 🛡️ **No Financial Advice:** FinPilot provides data-grounded decision support; it does *not* offer investment, tax, or credit advice.
+    - 🧪 **Demo Mode:** This deployment runs on synthetic sample data. *Please do not upload real personal or sensitive bank statements.*
+    """
+)
+
 st.sidebar.info(
     """
-    **Architecture Highlights:**
+    **Key Architecture:**
     - ⚡ **100% Deterministic Arithmetic**
     - 🔒 **Local SQLite Data Storage**
     - 🔍 **Transparent Tool Tracing**
-    - 🛡️ **No Financial Advice Policy**
+    - 🌐 **Cloud & Offline Ready**
     """
 )
 

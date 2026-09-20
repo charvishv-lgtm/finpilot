@@ -10,23 +10,30 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DEFAULT_USERNAME = os.getenv("DEMO_USERNAME", "admin")
-DEFAULT_PASSWORD = os.getenv("DEMO_PASSWORD", "finpilot123")
-
-
 def get_demo_credentials():
-    """Retrieve demo credentials from environment or Streamlit secrets."""
-    username = DEFAULT_USERNAME
-    password = DEFAULT_PASSWORD
+    """Retrieve demo credentials from Streamlit secrets, environment variables, or default."""
+    username = None
+    password = None
 
+    # 1. Check Streamlit secrets first (Cloud deployment priority)
     try:
         if hasattr(st, "secrets"):
             if "DEMO_USERNAME" in st.secrets:
-                username = st.secrets["DEMO_USERNAME"]
+                username = str(st.secrets["DEMO_USERNAME"]).strip()
             if "DEMO_PASSWORD" in st.secrets:
-                password = st.secrets["DEMO_PASSWORD"]
+                password = str(st.secrets["DEMO_PASSWORD"]).strip()
     except Exception:
         pass
+
+    # 2. Check environment variables
+    if not username:
+        username = os.getenv("DEMO_USERNAME")
+    if not password:
+        password = os.getenv("DEMO_PASSWORD")
+
+    # 3. Safe demo fallback
+    username = username or "admin"
+    password = password or "finpilot123"
 
     return username, password
 

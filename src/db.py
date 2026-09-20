@@ -11,14 +11,27 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 from dotenv import load_dotenv
 
-load_dotenv()
-
-DEFAULT_DB_PATH = os.getenv("DB_PATH", "finpilot.db")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DB_PATH = str(PROJECT_ROOT / "finpilot.db")
 
 
 def get_db_path(db_path: Optional[str] = None) -> str:
-    """Return the database file path from parameter or environment variable."""
-    return db_path or os.getenv("DB_PATH", DEFAULT_DB_PATH)
+    """Return the database file path from parameter, st.secrets, or environment variable."""
+    if db_path:
+        return db_path
+
+    env_path = os.getenv("DB_PATH")
+    if env_path:
+        return env_path
+
+    try:
+        import streamlit as st
+        if hasattr(st, "secrets") and "DB_PATH" in st.secrets:
+            return st.secrets["DB_PATH"]
+    except Exception:
+        pass
+
+    return DEFAULT_DB_PATH
 
 
 def get_connection(db_path: Optional[str] = None) -> sqlite3.Connection:

@@ -288,3 +288,47 @@ def test_all_tools_definitions_match_registered_functions():
 
         res = execute_tool(name, args, df=empty_df)
         assert res is not None
+
+
+# ==============================================================================
+# GROUP D: Streamlit Cloud Secrets & Auth Simulation
+# ==============================================================================
+
+def test_auth_with_only_streamlit_secrets():
+    """Verify that login credentials work when loaded solely from st.secrets with env vars unset."""
+    import streamlit as st
+    from src.auth import get_demo_credentials, login
+
+    mock_secrets = {
+        "DEMO_USERNAME": "cloud_evaluator",
+        "DEMO_PASSWORD": "evaluator_secret_pass",
+    }
+    with patch.dict("os.environ", {}, clear=True):
+        with patch.object(st, "secrets", mock_secrets):
+            user, pwd = get_demo_credentials()
+            assert user == "cloud_evaluator"
+            assert pwd == "evaluator_secret_pass"
+
+            # Validate successful login
+            assert login("cloud_evaluator", "evaluator_secret_pass") is True
+            # Validate wrong password fails gracefully
+            assert login("cloud_evaluator", "wrong_pass") is False
+
+
+def test_llm_config_with_only_streamlit_secrets():
+    """Verify that LLM settings work when loaded solely from st.secrets with env vars unset."""
+    import streamlit as st
+    from src.llm import get_llm_config
+
+    mock_secrets = {
+        "LLM_PROVIDER": "google-genai",
+        "LLM_API_KEY": "dummy_secret_key_123",
+        "LLM_MODEL": "gemini-2.5-flash",
+    }
+    with patch.dict("os.environ", {}, clear=True):
+        with patch.object(st, "secrets", mock_secrets):
+            cfg = get_llm_config()
+            assert cfg["provider"] == "google-genai"
+            assert cfg["api_key"] == "dummy_secret_key_123"
+            assert cfg["model"] == "gemini-2.5-flash"
+
